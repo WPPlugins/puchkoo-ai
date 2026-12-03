@@ -1,0 +1,614 @@
+/* Puchkoo AI — chat widget. Lives inside a shadow root, so it never clashes with the theme. */
+:host {
+	all: initial;
+}
+.aiba {
+	--bg: #ffffff;
+	--fg: #242424;
+	--muted: #6b6b6b;
+	--line: #e0e0e0;
+	--soft: #f0f0f0;
+	--price: #0e700e;
+	--shadow: 0 16px 24px rgba(0, 0, 0, .12), 0 0 0 1px rgba(0, 0, 0, .06);
+	font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif);
+	font-size: 15px;
+	line-height: 1.45;
+	color: var(--fg);
+	-webkit-font-smoothing: antialiased;
+}
+.aiba *, .aiba *::before, .aiba *::after { box-sizing: border-box; }
+.aiba [hidden] { display: none !important; }
+.aiba button { font: inherit; color: inherit; cursor: pointer; }
+.aiba svg { width: 20px; height: 20px; display: block; }
+@keyframes aiba-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Launcher: white pill with a round icon and a line of text that takes turns */
+.launch {
+	position: fixed;
+	bottom: 20px;
+	display: flex;
+	align-items: center;
+	max-width: calc(100vw - 40px);
+	background: #fff;
+	border-radius: 999px;
+	box-shadow: 0 2px 20px rgba(0, 0, 0, .25), 0 0 1px rgba(0, 0, 0, .25);
+	animation: aiba-in .25s ease;
+	transition: box-shadow .2s, transform .2s;
+}
+.launch:hover { box-shadow: 0 4px 26px rgba(0, 0, 0, .3), 0 0 1px rgba(0, 0, 0, .3); transform: translateY(-1px); }
+.pos-right .launch { right: 20px; }
+.pos-left .launch { left: 20px; }
+.is-open .launch { display: none; }
+.aiba .launcher {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	min-width: 0;
+	padding: 8px;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: #111;
+}
+.launcher:focus-visible { outline: 3px solid var(--c); outline-offset: 3px; }
+.l-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; background: var(--c); color: var(--on-c); display: grid; place-items: center; }
+.l-icon svg { width: 22px; height: 22px; }
+.l-text { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .25s, transform .25s; }
+.l-text.swap { opacity: 0; transform: translateY(4px); }
+.aiba .l-hide { flex: 0 0 auto; width: 28px; height: 28px; margin: 0 10px 0 2px; border: 0; border-radius: 50%; background: transparent; color: #777; display: grid; place-items: center; }
+.aiba .l-hide:hover, .aiba .l-hide:focus-visible { background: var(--soft); color: #111; outline: none; }
+.l-hide svg { width: 14px; height: 14px; }
+.l-icon-only .l-text, .l-icon-only .l-hide { display: none; }
+
+/* Panel: a stage in the brand colour on the side of the page, from top to bottom (the whole screen on
+   phones and small tablets). It grows out of the chat button as a circle (--ox/--oy is the button's centre
+   inside the panel, set by the script) and shrinks back into it on close. The chat button is unchanged. */
+.panel {
+	--ox: calc(100% - 42px);
+	--oy: calc(100% - 42px);
+	--muted: color-mix(in srgb, var(--on-c) 72%, transparent);
+	--line: color-mix(in srgb, var(--on-c) 26%, transparent);
+	--soft: color-mix(in srgb, var(--on-c) 13%, transparent);
+	--msg: 16px;
+	--big: 19px;
+	--ask: 15px;
+	position: fixed;
+	top: 0;
+	bottom: 0;
+	right: 0;
+	width: clamp(420px, 28vw, 560px);
+	max-width: 100%;
+	height: 100%;
+	height: 100dvh;
+	box-shadow: -18px 0 50px rgba(0, 0, 0, .22);
+	background: var(--c);
+	color: var(--on-c);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	animation: aiba-reveal .62s cubic-bezier(.65, 0, .25, 1) backwards;
+}
+.panel.is-closing { animation: aiba-conceal .4s cubic-bezier(.65, 0, .35, 1) both; pointer-events: none; }
+.panel > .head, .panel > .messages, .panel > .composer, .panel > .foot { animation: aiba-rise .5s cubic-bezier(.2, .9, .25, 1) .2s backwards; }
+.panel > .messages { animation-delay: .28s; }
+.panel > .composer, .panel > .foot { animation-delay: .36s; }
+.panel.is-closing > * { animation: none; }
+.pos-left .panel { right: auto; left: 0; box-shadow: 18px 0 50px rgba(0, 0, 0, .22); }
+/* Opened again on the next page: no circle, the customer just carries on. */
+.panel.is-instant, .panel.is-instant > * { animation: none !important; }
+@media (max-width: 760px) { .panel { width: 100%; box-shadow: none; } }
+@keyframes aiba-reveal { from { clip-path: circle(22px at var(--ox) var(--oy)); } to { clip-path: circle(150vmax at var(--ox) var(--oy)); } }
+@keyframes aiba-conceal { from { clip-path: circle(150vmax at var(--ox) var(--oy)); } to { clip-path: circle(22px at var(--ox) var(--oy)); } }
+@keyframes aiba-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+.head {
+	position: relative;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 16px 14px 16px 20px;
+	background: var(--bg);
+	box-shadow: 0 1px 0 var(--line), 0 8px 14px -12px rgba(0, 0, 0, .25);
+}
+.avatar { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 12px; background: var(--c); color: var(--on-c); display: grid; place-items: center; }
+.avatar svg { width: 22px; height: 22px; }
+.titles { flex: 1 1 auto; min-width: 0; }
+.name { font-weight: 700; font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sub { font-size: 12px; color: var(--muted); }
+.aiba .icon { flex: 0 0 auto; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--fg); display: inline-grid; place-items: center; text-decoration: none; }
+.aiba .icon:hover, .aiba .icon:focus-visible { background: var(--soft); outline: none; }
+
+/* Header menu (⋮) */
+.menu {
+	position: absolute;
+	top: calc(100% - 6px);
+	right: 12px;
+	min-width: 240px;
+	padding: 6px;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	box-shadow: 0 12px 28px rgba(0, 0, 0, .14);
+}
+.aiba .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--fg); font-size: 14px; text-align: left; }
+.aiba .menu-item:hover, .aiba .menu-item:focus-visible { background: var(--soft); outline: none; }
+.menu-item svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.mi-label { flex: 1 1 auto; }
+.lang-code { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+.lang-menu {
+	position: absolute;
+	top: 74px;
+	right: 12px;
+	left: 12px;
+	z-index: 4;
+	max-height: 60%;
+	overflow: auto;
+	padding: 6px;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	box-shadow: 0 12px 28px rgba(0, 0, 0, .14);
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 2px;
+}
+.lang-title { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 6px 8px; }
+.aiba .lang-opt { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.aiba .lang-opt:hover, .aiba .lang-opt:focus-visible { background: var(--soft); outline: none; }
+.aiba .lang-opt.is-active { background: var(--c); color: var(--on-c); }
+
+.admin-hint { margin: 12px 16px 0; padding: 10px 12px; border-radius: 12px; background: #fef3c7; color: #78350f; font-size: 13px; }
+
+/* Messages: answers are plain text, the visitor's messages sit in grey bubbles */
+.messages {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: 20px 24px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	overscroll-behavior: contain;
+}
+.msg { font-size: 16px; line-height: 1.4; word-wrap: break-word; overflow-wrap: anywhere; }
+.msg p { margin: 0; }
+.msg p + p, .msg p + ul, .msg p + ol, .msg ul + p, .msg ol + p { margin-top: 8px; }
+.msg ul, .msg ol { margin: 4px 0; padding-left: 20px; }
+.msg li { margin: 2px 0; }
+.msg strong { font-weight: 700; }
+.msg a { color: inherit; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.from-user { align-self: flex-end; max-width: 85%; padding: 12px 16px; border-radius: 20px 20px 4px 20px; background: var(--soft); white-space: pre-wrap; }
+.from-bot { align-self: stretch; padding: 0 2px; }
+.is-notice { font-size: 13px; color: var(--muted); padding: 8px 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.typing { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.typing .dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--muted); animation: aiba-dot 1.1s infinite ease-in-out; }
+@keyframes aiba-dot { 0%, 100% { opacity: .3; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+
+/* Product cards */
+.products { display: flex; flex-direction: column; gap: 10px; align-self: stretch; }
+.products-title { font-size: 17px; font-weight: 700; margin: 2px 2px 0; }
+.products + .products { margin-top: 6px; }
+.aiba .pcard-name:hover { text-decoration-thickness: 2px; }
+.pcard { padding: 12px; border: 1px solid var(--line); border-radius: 24px; background: var(--bg); }
+.pcard-top { display: flex; gap: 14px; }
+.aiba .pcard-img-btn { display: block; flex: 0 0 136px; width: 136px; height: 136px; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--soft); }
+.pcard-img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .25s; }
+.pcard-img-btn:hover .pcard-img { transform: scale(1.04); }
+.pcard-info { flex: 1 1 auto; min-width: 0; min-height: 136px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.pcard-badge { font-size: 12px; line-height: 16px; padding: 2px 5px; border-radius: 4px; background: var(--soft); }
+.aiba .pcard-name { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--fg); font-size: 15px; font-weight: 700; line-height: 1.3; text-align: left; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 15px; color: #424242; }
+.pcard-price strong { color: var(--price); font-weight: 700; }
+.pcard-stock { font-size: 12.5px; font-weight: 600; color: #b91c1c; }
+.aiba .pcard-add { margin-top: auto; width: 100%; height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 16px; background: var(--c); color: var(--on-c); font-size: 14px; font-weight: 700; text-decoration: none; }
+.aiba .pcard-add:not(.is-link):not(.is-done):not(:disabled)::before { content: "+"; font-size: 20px; font-weight: 400; line-height: 1; margin-top: -2px; }
+.aiba .pcard-add:hover { filter: brightness(1.15); }
+.aiba .pcard-add.is-link { background: transparent; color: var(--fg); border: 1px solid var(--fg); }
+.aiba .pcard-add:disabled { opacity: .75; cursor: default; }
+.aiba .pcard-add.is-done { background: #15803d; color: #fff; opacity: 1; filter: none; }
+.pcard-desc { margin: 10px 2px 0; font-size: 14px; line-height: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Order history */
+.orders { display: flex; flex-direction: column; gap: 10px; align-self: stretch; }
+.ocard { align-self: stretch; padding: 14px 16px; border: 1px solid var(--line); border-radius: 24px; background: var(--bg); }
+.ocard-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ocard-no { font-size: 15px; font-weight: 700; }
+.ostatus { padding: 3px 10px; border-radius: 999px; background: var(--soft); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ostatus.s-completed { background: #e7f6ec; color: #116329; }
+.ostatus.s-processing { background: #e8f0fe; color: #1a4fb3; }
+.ostatus.s-on-hold, .ostatus.s-pending { background: #fff4e0; color: #8a5300; }
+.ostatus.s-cancelled, .ostatus.s-failed, .ostatus.s-refunded { background: #fdecec; color: #a11a1a; }
+.ocard-meta { margin: 2px 0 8px; font-size: 13.5px; color: var(--muted); }
+.oitem { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--soft); }
+.oitem-img { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 10px; object-fit: cover; background: var(--soft); }
+.oitem-name { flex: 1 1 auto; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oitem-qty { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.ocard-more { padding-top: 4px; font-size: 13px; color: var(--muted); }
+.aiba .ocard-view { display: inline-flex; align-items: center; height: 36px; margin-top: 10px; padding: 0 16px; border-radius: 999px; background: var(--c); color: var(--on-c); font-size: 13.5px; font-weight: 700; text-decoration: none; }
+/* Email check before showing orders */
+.ocard.verify { background: #fafafa; }
+.ocard-title { font-size: 15px; font-weight: 700; }
+.ocard-text { margin: 4px 0 12px; font-size: 14px; line-height: 1.4; }
+.ocard-form { display: flex; gap: 8px; }
+.ocard-input { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--fg); font: inherit; font-size: 16px; outline: none; }
+.ocard-input:focus { border-color: #9e9e9e; box-shadow: 0 0 0 3px rgba(0, 0, 0, .05); }
+.ocard-input.code { letter-spacing: 6px; font-weight: 700; }
+.aiba .ocard-btn { flex: 0 0 auto; height: 44px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--c); color: var(--on-c); font-size: 14px; font-weight: 700; }
+.aiba .ocard-btn:disabled { opacity: .7; cursor: default; }
+.ocard-msg { margin: 10px 0 0; font-size: 13.5px; line-height: 1.4; white-space: pre-line; }
+.ocard-msg.is-bad { color: #b91c1c; }
+.ocard-links { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+.ocard-email { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; font-size: 15px; font-weight: 700; word-break: break-all; }
+.ocard-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.aiba .ocard-link { padding: 0; border: 0; background: transparent; color: var(--fg); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Order summary (ordering in the chat) */
+.rcard .ocard-title { margin-bottom: 4px; }
+.rcard-wait { padding: 8px 0; font-size: 13.5px; color: var(--muted); }
+.oitem-price { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.rcard-totals { padding-top: 6px; border-top: 1px solid var(--soft); }
+.rtotal { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 14px; color: var(--muted); }
+.rtotal.is-grand { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--soft); font-size: 16px; font-weight: 700; color: var(--fg); }
+.rcard-info { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--soft); }
+.rinfo-label { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.rinfo-value { font-size: 14px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.rcard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 14px; }
+.aiba .rcard-confirm { flex: 1 1 auto; }
+.aiba .rcard-change:disabled { opacity: .5; cursor: default; }
+.rcard-legal { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.rcard-legal a { color: inherit; text-decoration: underline; }
+/* Changing an order: the summary to confirm. */
+.xcard .rinfo-value { white-space: pre-line; }
+.xcard-note { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.aiba .xcard .ocard-btn:disabled, .aiba .xcard .ocard-link:disabled { opacity: .5; cursor: default; }
+
+/* Buttons inside an answer (Add to cart / View cart / Checkout) */.msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.aiba .msg .act { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font-size: 14px; font-weight: 600; text-decoration: none; }
+.aiba .msg .act:hover { border-color: var(--fg); }
+.aiba .msg .act.primary { background: var(--c); border-color: var(--c); color: var(--on-c); }
+.aiba .msg .act:disabled { opacity: .75; cursor: default; }
+.aiba .msg .act.is-done { background: #15803d; border-color: #15803d; color: #fff; opacity: 1; }
+
+/* Continuous voice chat: a big microphone in a circle, with what is happening written under it */
+.voice-bar { --red: #dc2626; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 6px 20px 4px; padding: 28px 16px 14px; border-radius: 22px; background: var(--soft); text-align: center; animation: aiba-in .2s ease; }
+.aiba .vb-mic { position: relative; width: 84px; height: 84px; padding: 0; border: 0; border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 16px rgba(220, 38, 38, .35); transition: background .2s, box-shadow .2s, transform .15s; -webkit-tap-highlight-color: transparent; }
+.aiba .vb-mic:active { transform: scale(.95); }
+.aiba .vb-mic:disabled { cursor: default; }
+.vb-mic:focus-visible { outline: 3px solid var(--fg); outline-offset: 5px; }
+.vb-core { position: relative; z-index: 2; display: grid; place-items: center; transition: opacity .2s; }
+.aiba .vb-mic svg { width: 38px; height: 38px; }
+/* Listening: two red rings ripple out of the microphone */
+.vb-mic::before, .vb-mic::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 50%; background: var(--red); pointer-events: none; animation: aiba-ripple 2s infinite ease-out; }
+.vb-mic::after { animation-delay: 1s; }
+@keyframes aiba-ripple { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(1.75); opacity: 0; } }
+/* Speaking to it: a ring that grows with the customer's voice */
+.vb-wave { position: absolute; inset: -7px; z-index: 1; border-radius: 50%; border: 4px solid var(--red); opacity: 0; transform: scale(calc(1 + var(--lvl, 0) * .4)); transition: transform .1s linear, opacity .2s; pointer-events: none; }
+.voice-bar[data-heard] .vb-wave { opacity: .7; }
+.voice-bar[data-heard] .vb-mic::before, .voice-bar[data-heard] .vb-mic::after { animation-duration: 1.2s; }
+.vb-info { display: flex; flex-direction: column; gap: 3px; min-height: 42px; }
+.vb-text { font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--fg); }
+.vb-hint { font-size: 13px; line-height: 1.35; color: var(--muted); }
+.vb-hint:empty { display: none; }
+/* Thinking: dark circle with a spinning ring */
+.aiba .voice-bar[data-state="thinking"] .vb-mic { background: var(--c); color: var(--on-c); box-shadow: none; }
+.voice-bar[data-state="thinking"] .vb-mic::before { inset: -8px; background: none; border: 3px solid var(--line); border-top-color: var(--c); opacity: 1; animation: aiba-spin .9s linear infinite; }
+.voice-bar[data-state="thinking"] .vb-mic::after { display: none; }
+.voice-bar[data-state="thinking"] .vb-core { opacity: .55; }
+/* Speaking: the circle in the brand colour with moving sound bars; a tap interrupts */
+.voice-bar[data-state="speaking"] { cursor: pointer; }
+.aiba .voice-bar[data-state="speaking"] .vb-mic { background: var(--c); color: var(--on-c); box-shadow: 0 6px 16px rgba(0, 0, 0, .2); }
+.voice-bar[data-state="speaking"] .vb-mic::before, .voice-bar[data-state="speaking"] .vb-mic::after { background: var(--c); animation: aiba-ripple-soft 2.4s infinite ease-out; }
+.voice-bar[data-state="speaking"] .vb-mic::after { animation-delay: 1.2s; }
+@keyframes aiba-ripple-soft { 0% { transform: scale(1); opacity: .22; } 100% { transform: scale(1.6); opacity: 0; } }
+.vb-bars { display: none; align-items: center; gap: 4px; height: 34px; }
+.vb-bars i { display: block; width: 5px; height: 100%; border-radius: 3px; background: currentColor; transform: scaleY(.35); animation: aiba-bars 1s infinite ease-in-out; }
+.vb-bars i:nth-child(2) { animation-delay: -.75s; }
+.vb-bars i:nth-child(3) { animation-delay: -.5s; }
+.vb-bars i:nth-child(4) { animation-delay: -.25s; }
+@keyframes aiba-bars { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+.voice-bar[data-state="speaking"] .vb-bars { display: flex; }
+.voice-bar[data-state="speaking"] .vb-core svg { display: none; }
+.pcard-opts { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12.5px; line-height: 16px; color: #555; }
+.pcard-opts span { white-space: nowrap; }
+.pcard-opts b { font-weight: 600; color: #333; }
+.aiba .vb-end { flex: 0 0 auto; padding: 8px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font-size: 13px; font-weight: 600; }
+.aiba .vb-end:hover { border-color: var(--fg); }
+.vb-end:focus-visible { outline: 3px solid var(--c); outline-offset: 2px; }
+/* In voice chat the big microphone does the small one's job; the box stays for typing instead. */
+.aiba.is-convo .composer .mic { display: none; }
+@media (max-height: 600px) {
+	.voice-bar { gap: 8px; padding: 14px 12px 10px; }
+	.aiba .vb-mic { width: 64px; height: 64px; }
+	.aiba .vb-mic svg { width: 30px; height: 30px; }
+	.vb-bars { height: 26px; }
+}
+@media (max-width: 520px) { .voice-bar { margin: 6px 12px 4px; } }
+@media (prefers-reduced-motion: reduce) {
+	.voice-bar, .vb-mic::before, .vb-mic::after, .vb-bars i { animation: none !important; }
+	.vb-mic::before, .vb-mic::after { opacity: 0; }
+	.voice-bar[data-state="thinking"] .vb-mic::before { opacity: 1; animation: aiba-spin 2s linear infinite !important; }
+	.vb-bars i { transform: scaleY(.7); }
+	.vb-wave { transition: none; }
+}
+@keyframes aiba-blink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+/* Message box: one rounded pill with the mic and send buttons inside */
+.composer {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	margin: 6px 20px 10px;
+	padding: 5px 5px 5px 18px;
+	border: 1px solid var(--line);
+	border-radius: 26px;
+	background: var(--bg);
+	transition: border-color .15s, box-shadow .15s;
+}
+.composer:focus-within { border-color: #bdbdbd; box-shadow: 0 0 0 3px rgba(0, 0, 0, .05); }
+.composer textarea {
+	flex: 1 1 auto;
+	min-height: 40px;
+	max-height: 120px;
+	padding: 9px 0;
+	border: 0;
+	resize: none;
+	font: inherit;
+	font-size: 16px; /* stops iOS zooming in */
+	line-height: 1.35;
+	color: var(--fg);
+	background: transparent;
+	overflow-y: hidden; /* the script switches this to auto once the text is taller than 120px */
+	outline: none;
+}
+.composer textarea::placeholder { color: #8a8a8a; }
+.aiba .mic, .aiba .send { flex: 0 0 auto; width: 38px; height: 38px; border: 0; border-radius: 50%; display: grid; place-items: center; }
+.aiba .mic { background: transparent; color: #555; }
+.aiba .mic:hover { background: var(--soft); }
+.aiba .send { background: var(--c); color: var(--on-c); }
+.mic svg, .send svg { width: 19px; height: 19px; }
+.aiba .mic:disabled, .aiba .send:disabled { opacity: .45; cursor: default; }
+.mic:focus-visible, .send:focus-visible { outline: 3px solid var(--c); outline-offset: 2px; }
+.aiba .is-recording .mic { background: #dc2626; color: #fff; animation: aiba-pulse 1.2s infinite; }
+@keyframes aiba-pulse {
+	0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .5); }
+	70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+.foot { padding: 0 14px 10px; font-size: 11px; color: var(--muted); text-align: center; }
+
+/* Phones: full screen */
+@media (max-width: 520px) {
+	.panel { left: 0 !important; right: 0 !important; bottom: 0; width: 100%; height: 100%; height: 100dvh; border-radius: 0; }
+	.launch { bottom: 16px; }
+	.pos-right .launch { right: 16px; }
+	.pos-left .launch { left: 16px; }
+	.aiba .pcard-img-btn { flex-basis: 104px; width: 104px; height: 104px; }
+	.pcard-info { min-height: 104px; }
+}
+/* Order being placed: spinner and steps. */
+.ocard.placing { background: #fafafa; }
+.placing-head { display: flex; align-items: center; gap: 10px; }
+.aiba .spinner { width: 18px; height: 18px; flex: 0 0 18px; box-sizing: border-box; border: 2.5px solid var(--line); border-top-color: var(--c); border-radius: 50%; animation: aiba-spin .8s linear infinite; }
+@keyframes aiba-spin { to { transform: rotate(360deg); } }
+.placing-steps { margin: 2px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.4; }
+.placing-steps li { position: relative; padding: 3px 0 3px 22px; color: var(--muted); }
+.placing-steps li::before { content: ''; position: absolute; left: 4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--line); }
+.placing-steps li.is-active { color: var(--fg); font-weight: 600; }
+.placing-steps li.is-active::before { background: var(--c); animation: aiba-blink 1s infinite; }
+.placing-steps li.is-done { color: var(--fg); }
+.placing-steps li.is-done::before { content: '\2713'; left: 2px; width: 14px; height: 18px; margin-top: -9px; border-radius: 0; background: none; color: #15803d; font-weight: 700; font-size: 13px; line-height: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+	.aiba .spinner { animation-duration: 2s; }
+	.panel, .launch, .l-text, .typing .dot, .aiba .is-recording .mic, .vb-dot, .pcard-img { animation: none !important; transition: none !important; }
+}
+
+/* Voice chat still on while the chat is minimized: the chat button shows a microphone and the status, with × to end it. */
+.aiba.is-voice .l-text { display: block; max-width: 240px; font-size: 14px; }
+.aiba.is-voice .l-hide { display: grid; }
+.is-voice .l-icon { position: relative; }
+.is-voice .l-icon::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--c); opacity: 0; pointer-events: none; }
+.is-voice[data-voice="listening"] .l-icon { background: #dc2626; color: #fff; animation: aiba-pulse 1.2s infinite; }
+.is-voice[data-voice="speaking"] .l-icon::after { animation: aiba-ring 1.1s infinite ease-out; }
+.is-voice[data-voice="thinking"] .l-icon { animation: aiba-blink 1s infinite ease-in-out; }
+.is-voice[data-voice="paused"] .l-icon { background: var(--soft); color: var(--fg); }
+@keyframes aiba-ring { 0% { transform: scale(.92); opacity: .8; } 100% { transform: scale(1.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.is-voice .l-icon, .is-voice .l-icon::after { animation: none !important; }
+}
+
+/* Voice chat on devices that can't listen while they talk (iPhone with the device voice): while the answer is
+   read, the whole card is a "tap to ask" button, and the hint says so. */
+.aiba .voice-bar[data-state="speaking"][data-tap] { -webkit-tap-highlight-color: transparent; }
+.aiba .voice-bar[data-state="speaking"][data-tap] .vb-hint { color: var(--fg); font-weight: 600; }
+/* Returning customers: the saved details card and the "Remember me" boxes */
+.scard-remember { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: 13.5px; line-height: 1.4; cursor: pointer; }
+.scard-remember input { flex: 0 0 auto; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--c); }
+.aiba .scard-forget { display: block; margin-top: 10px; font-size: 13px; }
+
+/* Page-aware hello on the chat button ("Want me to book this for you?") */
+.aiba.is-hello .launcher { box-shadow: 0 0 0 2px var(--c), 0 10px 30px rgba(0, 0, 0, .18); animation: aiba-hello .55s ease-out 2; }
+.aiba.is-hello .l-text { font-weight: 700; }
+@keyframes aiba-hello { 0% { transform: translateY(0); } 40% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .aiba.is-hello .launcher { animation: none; } }
+/* Form summary card */
+.fcard .xcard-note { margin-top: 6px; }
+/* Booking: free times, the booking to check, booked, booking link */
+.bcard .xcard-note { margin-top: 4px; }
+.bday { margin-top: 12px; }
+.bday-label { margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.bchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.aiba .bchip { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.aiba .bchip:hover, .aiba .bchip:focus-visible { border-color: var(--c); outline: none; }
+.aiba .bchip.is-on { background: var(--c); border-color: var(--c); color: var(--on-c); }
+.bchip-more { align-self: center; font-size: 12.5px; color: var(--muted); }
+.aiba a.ocard-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.bcard-done.is-booked .ocard-title { color: #15803d; }
+.bcard .ocard-links { margin-top: 12px; }
+
+/* Replies in right-to-left languages (Arabic, Urdu) read the right way round. */
+.msg { unicode-bidi: plaintext; text-align: start; }
+
+/* ---------- Full-screen chat: the stage ----------
+   The conversation sits in one calm column in the middle of the stage: the customer's questions as quiet
+   lines, the answers in large type. Cards, menus and the message box stay white. */
+.panel .menu, .panel .lang-menu, .panel .pcard, .panel .ocard, .panel .composer, .panel .voice-bar {
+	--muted: #6b6b6b;
+	--line: #e0e0e0;
+	--soft: #f0f0f0;
+	color: var(--fg);
+}
+.panel .head { gap: 12px; padding: 16px 16px 12px 22px; background: transparent; box-shadow: none; }
+.panel .avatar { border-radius: 50%; background: var(--on-c); color: var(--c); }
+.panel .name { font-size: 16px; }
+.aiba .panel .icon { width: 44px; height: 44px; border-radius: 50%; color: inherit; }
+.aiba .panel .close-btn { margin-left: 4px; border: 1px solid var(--line); }
+.panel .lang-menu { top: 74px; left: 12px; right: 12px; }
+.panel .admin-hint { width: min(760px, calc(100% - 32px)); margin: 4px auto 0; }
+
+.panel .messages {
+	padding: 24px max(20px, calc((100% - 760px) / 2)) 20px;
+	gap: 18px;
+	scrollbar-color: var(--line) transparent;
+	/* Older lines fade out under the header instead of being cut off. */
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px);
+	mask-image: linear-gradient(to bottom, transparent, #000 28px);
+}
+/* Short conversations sit in the middle of the stage; long ones scroll as usual. */
+.panel .messages > :first-child { margin-top: auto; }
+.panel .messages > :last-child { margin-bottom: auto; }
+.panel .msg { font-size: var(--msg); line-height: 1.55; }
+.panel .from-bot { padding: 0; }
+/* The latest answer is the one in the spotlight: larger type. */
+.panel .messages > .from-bot:not(.is-notice):not(.typing):last-child { font-size: var(--big); line-height: 1.45; font-weight: 500; letter-spacing: -.005em; }
+.panel .from-user {
+	align-self: flex-start;
+	max-width: 100%;
+	margin-top: 10px;
+	padding: 2px 0;
+	padding-inline-start: 16px;
+	border-inline-start: 3px solid var(--line);
+	border-radius: 0;
+	background: none;
+	color: var(--muted);
+	font-size: var(--ask);
+	font-weight: 600;
+	line-height: 1.45;
+}
+.panel .messages > .from-user:first-child { margin-top: auto; }
+.panel .is-notice { font-size: 14px; line-height: 1.45; }
+.panel .typing { font-size: 15px; }
+.panel .products-title { font-size: 19px; }
+
+/* Buttons under an answer: outlined on the stage, the main one solid */
+.aiba .panel .msg .act { height: 44px; padding: 0 20px; border-color: color-mix(in srgb, var(--on-c) 45%, transparent); background: transparent; color: inherit; font-size: 15px; }
+.aiba .panel .msg .act:hover { border-color: var(--on-c); }
+.aiba .panel .msg .act.primary { background: var(--on-c); border-color: var(--on-c); color: var(--c); font-weight: 700; }
+.aiba .panel .msg .act.is-done { background: #15803d; border-color: #15803d; color: #fff; }
+.aiba .panel .msg .act:focus-visible { outline: 3px solid var(--on-c); outline-offset: 2px; }
+
+/* The message box and the voice card: white, centred under the conversation */
+.panel .composer {
+	width: min(760px, calc(100% - 32px));
+	margin: 8px auto 10px;
+	padding: 7px 7px 7px 22px;
+	border-color: transparent;
+	border-radius: 22px;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+}
+.panel .composer:focus-within { border-color: transparent; box-shadow: 0 0 0 3px color-mix(in srgb, var(--on-c) 40%, transparent), 0 12px 32px rgba(0, 0, 0, .22); }
+.panel .composer textarea { min-height: 44px; padding: 11px 0; font-size: 17px; }
+.aiba .panel .mic, .aiba .panel .send { width: 44px; height: 44px; }
+.panel .voice-bar { width: min(760px, calc(100% - 32px)); margin: 6px auto 4px; background: var(--bg); box-shadow: 0 12px 32px rgba(0, 0, 0, .22); }
+.panel .foot { padding: 0 16px 14px; }
+.panel .composer.is-flash { box-shadow: 0 0 0 7px color-mix(in srgb, var(--on-c) 55%, transparent), 0 12px 32px rgba(0, 0, 0, .22); transition: box-shadow .12s; }
+
+/* A new conversation: an animated chat picture above the welcome... */
+.intro-art { position: relative; align-self: center; width: 280px; max-width: 72%; margin-bottom: 4px; color: var(--on-c); }
+.intro-art::before { content: ""; position: absolute; inset: -8% 6%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, currentColor 16%, transparent), transparent); animation: ia-glow 4s ease-in-out infinite; pointer-events: none; }
+.aiba .intro-art svg { position: relative; width: 100%; height: auto; overflow: visible; }
+.panel .messages > .intro-art[hidden] + * { margin-top: auto; }
+.ia-front { animation: ia-float 4s ease-in-out infinite; }
+.ia-back { animation: ia-float 4.6s ease-in-out -2.3s infinite; }
+.ia-dot { fill: var(--c); transform-box: fill-box; transform-origin: center; animation: ia-dot 1.3s ease-in-out infinite; }
+.ia-d2 { animation-delay: .18s; }
+.ia-d3 { animation-delay: .36s; }
+.ia-line { transform-box: fill-box; transform-origin: left center; animation: ia-write 3.2s ease-in-out infinite; }
+.ia-l2 { animation-delay: .4s; }
+.ia-star { transform-box: fill-box; transform-origin: center; animation: ia-twinkle 2.8s ease-in-out infinite; }
+.ia-s2 { animation-delay: -1s; }
+.ia-s3 { animation-delay: -1.9s; }
+.ia-wave { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; animation: ia-wave 2s ease-out infinite; }
+.ia-w2 { animation-delay: .35s; }
+.ia-w3 { animation-delay: .7s; }
+@keyframes ia-glow { 0%, 100% { transform: scale(.92); opacity: .7; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes ia-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes ia-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .55; } 30% { transform: translateY(-6px); opacity: 1; } }
+@keyframes ia-write { 0% { transform: scaleX(.15); } 45%, 80% { transform: scaleX(1); } 100% { transform: scaleX(.15); } }
+@keyframes ia-twinkle { 0%, 100% { transform: scale(.7) rotate(0deg); opacity: .45; } 50% { transform: scale(1.1) rotate(45deg); opacity: 1; } }
+@keyframes ia-wave { 0% { opacity: 0; } 30% { opacity: .8; } 100% { opacity: 0; } }
+
+/* ...and the two ways to chat above the message box: voice (red mic with ripples) and text. */
+.intro-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(760px, calc(100% - 32px)); margin: 4px auto 6px; animation: aiba-rise .5s cubic-bezier(.2, .9, .25, 1) .4s backwards; }
+.aiba .ip-btn { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 66px; padding: 10px 12px 10px 10px; border: 1px solid var(--line); border-radius: 22px; background: var(--soft); color: inherit; text-align: start; transition: background .2s, border-color .2s, transform .2s; -webkit-tap-highlight-color: transparent; }
+.aiba .ip-btn:hover { background: color-mix(in srgb, var(--on-c) 20%, transparent); border-color: color-mix(in srgb, var(--on-c) 55%, transparent); transform: translateY(-2px); }
+.aiba .ip-btn:focus-visible { outline: 3px solid var(--on-c); outline-offset: 2px; }
+.ip-ic { position: relative; width: 42px; height: 42px; flex: 0 0 42px; border-radius: 50%; display: grid; place-items: center; }
+.aiba .ip-ic svg { position: relative; z-index: 1; width: 21px; height: 21px; }
+.ip-voice .ip-ic { background: #dc2626; color: #fff; box-shadow: 0 6px 16px rgba(220, 38, 38, .35); }
+.ip-voice .ip-ic::before, .ip-voice .ip-ic::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #dc2626; animation: aiba-ripple 2s infinite ease-out; pointer-events: none; }
+.ip-voice .ip-ic::after { animation-delay: 1s; }
+.ip-text .ip-ic { background: var(--on-c); color: var(--c); }
+.ip-caret { animation: ip-caret 1s steps(1) infinite; }
+@keyframes ip-caret { 50% { opacity: 0; } }
+.ip-words { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ip-t { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 15px; font-weight: 700; line-height: 1.25; }
+.ip-s { font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+/* Side panel and phones: the short line; small tablets (whole screen): the long one. */
+.ip-long { display: none; }
+@media (min-width: 521px) and (max-width: 760px) { .ip-long { display: inline; } .ip-short { display: none; } }
+.ip-bars { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
+.ip-bars i { display: block; width: 3px; height: 100%; border-radius: 2px; background: #f87171; transform: scaleY(.35); animation: aiba-bars 1s infinite ease-in-out; }
+.ip-bars i:nth-child(2) { animation-delay: -.7s; }
+.ip-bars i:nth-child(3) { animation-delay: -.4s; }
+.ip-bars i:nth-child(4) { animation-delay: -.2s; }
+
+@media (min-width: 521px) and (max-width: 760px) { .panel { --msg: 17px; --big: 21px; --ask: 16px; } }
+@media (max-width: 520px) {
+	.panel { --msg: 16px; --big: 19px; --ask: 15px; }
+	.panel .head { padding: 12px 10px 10px 16px; }
+	.aiba .panel .icon { width: 40px; height: 40px; }
+	.panel .lang-menu { top: 64px; left: 12px; right: 12px; width: auto; }
+	.panel .messages { padding: 16px 18px 14px; gap: 14px; }
+	.panel .composer, .panel .voice-bar, .panel .admin-hint { width: calc(100% - 24px); }
+	.panel .composer { margin: 6px auto 8px; padding-left: 18px; }
+	.panel .foot { padding-bottom: 10px; }
+	.intro-art { width: 230px; }
+	.intro-pick { width: calc(100% - 24px); gap: 8px; }
+	.aiba .ip-btn { min-height: 64px; gap: 10px; padding: 10px 12px 10px 10px; border-radius: 18px; }
+	.ip-ic { width: 42px; height: 42px; flex-basis: 42px; }
+	.aiba .ip-ic svg { width: 20px; height: 20px; }
+	.ip-t { font-size: 15px; }
+	.ip-s { font-size: 12px; }
+	.ip-short { display: inline; }
+	.ip-long, .ip-bars { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.panel, .panel.is-closing, .panel > * { animation: none !important; }
+	.intro-art::before, .intro-art *, .ip-ic::before, .ip-ic::after, .ip-bars i, .ip-caret { animation: none !important; }
+}
+
+/* Opened again on the next page: no animations, the customer just carries on. */
+.aiba .panel.is-instant::before, .aiba .panel.is-instant .head::after, .aiba .panel.is-instant .messages > *,
+.aiba .panel.is-instant .messages > *::before, .aiba .panel.is-instant .messages > *::after { animation: none !important; }
+
+/* Under the message box: "Powered by" and the BI logo, on the right under the send button. The logo sits on a
+   small white tile, so it shows on any colour. */
+.foot.is-powered { display: flex; align-items: center; justify-content: flex-end; gap: 7px; font-size: 11.5px; letter-spacing: .02em; }
+.panel .foot.is-powered { padding-inline-end: 23px; }
+.aiba .foot .by { display: inline-flex; align-items: center; gap: 7px; border-radius: 8px; color: inherit; text-decoration: none; }
+.aiba .foot a.by:hover span { text-decoration: underline; text-underline-offset: 2px; }
+.aiba .foot a.by:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.aiba .foot .brand { display: block; flex: 0 0 22px; width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+@media (max-width: 520px) { .panel .foot.is-powered { padding-inline-end: 19px; } }
